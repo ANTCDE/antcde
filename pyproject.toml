@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "antcde"
+version = "0.3.0"
+description = "antcde — command line for the ANT platform"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Jan Willem Kattouw" }
+]
+keywords = ["ant", "antcde", "cli", "app-store", "mcp", "ai"]
+requires-python = ">=3.10"
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Build Tools",
+]
+dependencies = [
+  # antcde builds options and catches errors on the click implementation typer uses:
+  # click itself before 0.27, typer's vendored copy from 0.27 (core/clicompat.py).
+  # Tested on 0.24 and 0.27; the bound keeps an untested reshuffle out.
+  "typer>=0.24,<0.28",
+  "keyring>=24.0.0",
+  "requests>=2.25.0",
+  "rich>=13.0.0",
+  "faker>=15.0.0",
+  "mcp>=1.24,<2",
+  "platformdirs>=3.0",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest>=7.0.0",
+  "pytest-mock>=3.0.0",
+]
+# The standalone binary (packaging/antcde.spec); pyinstaller 6.10+ honours
+# PYINSTALLER_RESET_ENVIRONMENT, which the MCP runner sets for its children.
+build = [
+  "pyinstaller>=6.10,<7",
+]
+
+[project.urls]
+Homepage = "https://github.com/ANTCDE/antcde"
+Repository = "https://github.com/ANTCDE/antcde"
+
+[project.scripts]
+antcde = "antcde.entry:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+antcde = ["ai_instructions/*.md"]

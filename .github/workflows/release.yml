@@ -1,0 +1,230 @@
+name: release
+
+# Tag v<version> (= project.version in pyproject.toml, with a `### v<version>`
+# section in CHANGELOG.md) builds the wheel and a onedir binary per platform,
+# smoke-tests each, and publishes everything as a GitHub Release.
+# Run by hand (workflow_dispatch) to build and test without publishing.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: version
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version=$(python scripts/release_manifest.py check --tag "${GITHUB_REF_NAME}")
+          else
+            version=$(python scripts/release_manifest.py version)
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-x86_64
+          - os: windows-latest
+            platform: windows-x64
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --outdir wheel
+      - name: Install the wheel (not editable, so its metadata is bundled) and PyInstaller
+        run: pip install wheel/*.whl "pyinstaller>=6.10,<7"
+      - name: Binary
+        run: pyinstaller packaging/antcde.spec --noconfirm --distpath pyi-dist --workpath pyi-build
+      - name: Smoke test
+        run: |
+          exe=pyi-dist/antcde/antcde
+          if [ "${RUNNER_OS}" = "Windows" ]; then exe="${exe}.exe"; fi
+          python scripts/smoke.py "$exe" --version "$VERSION" --timings
+      - name: Archive
+        run: |
+          ext=tar.gz
+          if [ "${RUNNER_OS}" = "Windows" ]; then ext=zip; fi
+          python scripts/release_manifest.py archive pyi-dist/antcde "out/antcde-${VERSION}-${{ matrix.platform }}.${ext}"
+          if [ "${{ matrix.platform }}" = "linux-x86_64" ]; then cp wheel/*.whl out/; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: antcde-${{ matrix.platform }}
+          path: out/*
+          if-no-files-found: error
+
+  collect:
+    needs: [check, build]
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: dist/<version> with SHA256SUMS, latest.json, CHANGELOG.md and the installers
+        run: |
+          mkdir -p "dist/${VERSION}"
+          cp artifacts/* "dist/${VERSION}/"
+          cp CHANGELOG.md "dist/${VERSION}/"
+          if [ -d install ]; then cp install/* "dist/${VERSION}/"; fi
+          python scripts/release_manifest.py manifest "dist/${VERSION}" --version "${VERSION}" --require-all
+          python scripts/release_manifest.py notes --version "${VERSION}" > notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ env.VERSION }}
+          path: dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: notes.md
+
+  installer:
+    # The installers against the collected dist: from a download folder, and over HTTP the way
+    # the public one-liner fetches releases/latest/download/… (a local server stands in for GitHub;
+    # a gh on PATH that only records being called proves the download needs no GitHub CLI).
+    needs: [check, collect]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "mcp>=1.24,<2"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ env.VERSION }}
+          path: dist
+      - name: Release layout over HTTP
+        shell: bash
+        run: |
+          for dir in latest/download "download/v${VERSION}"; do
+            mkdir -p "web/releases/${dir}"
+            cp "dist/${VERSION}"/* "web/releases/${dir}/"
+          done
+          mkdir -p fake-gh
+          printf '#!/bin/sh\necho called >> "%s/gh-called"\nexit 1\n' "${RUNNER_TEMP}" > fake-gh/gh
+          printf '@echo off\r\necho called >> "%s\\gh-called"\r\nexit /b 1\r\n' "${RUNNER_TEMP}" > fake-gh/gh.cmd
+          chmod +x fake-gh/gh
+      - name: install.sh from a download folder
+        if: runner.os != 'Windows'
+        run: |
+          sh "dist/${VERSION}/install.sh" --no-claude --no-prompt
+          antcde="$HOME/.local/bin/antcde"
+          python scripts/smoke.py "$antcde" --version "${VERSION}"
+          "$antcde" mcp desktop-config --config "${RUNNER_TEMP}/claude.json" --command "$antcde" --write
+          grep -q '"mcpServers"' "${RUNNER_TEMP}/claude.json"
+      - name: install.sh over HTTP, piped into sh and by version, without gh
+        if: runner.os != 'Windows'
+        run: |
+          (cd web && python -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8765/releases/latest/download/latest.json && break; sleep 1; done
+          export PATH="$PWD/fake-gh:$PATH" ANTCDE_DOWNLOAD_BASE=http://127.0.0.1:8765/releases
+          curl -fsSL "$ANTCDE_DOWNLOAD_BASE/latest/download/install.sh" \
+            | ANTCDE_HOME="${RUNNER_TEMP}/h1" ANTCDE_BIN_DIR="${RUNNER_TEMP}/b1" sh -s -- --no-claude --no-prompt
+          python scripts/smoke.py "${RUNNER_TEMP}/b1/antcde" --version "${VERSION}"
+          mkdir lone && cp install/install.sh lone/
+          ANTCDE_HOME="${RUNNER_TEMP}/h2" ANTCDE_BIN_DIR="${RUNNER_TEMP}/b2" \
+            sh lone/install.sh --version "${VERSION}" --no-claude --no-prompt
+          "${RUNNER_TEMP}/b2/antcde" version | grep -q "${VERSION}"
+          test ! -e "${RUNNER_TEMP}/gh-called" || { echo "the installer called gh"; exit 1; }
+          if ANTCDE_HOME="${RUNNER_TEMP}/h3" ANTCDE_BIN_DIR="${RUNNER_TEMP}/b3" \
+               sh lone/install.sh --version 0.0.0 --no-claude --no-prompt 2> missing.txt; then
+            echo "a missing version must fail"; exit 1
+          fi
+          grep -q "could not download latest.json" missing.txt
+          test -e "${RUNNER_TEMP}/gh-called"  # a failed download falls back to gh when it is installed
+      - name: install.ps1 from a download folder (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          & ".\dist\$env:VERSION\install.ps1" -NoClaude -NoPrompt
+          $antcde = Join-Path $env:LOCALAPPDATA "antcde\current\antcde.exe"
+          python scripts/smoke.py $antcde --version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $antcde mcp desktop-config --config "$env:RUNNER_TEMP\claude.json" --command $antcde --write
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not ((Get-Content "$env:RUNNER_TEMP\claude.json" -Raw) -match '"mcpServers"')) { exit 1 }
+      - name: install.ps1 over HTTP, without gh (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1", "--directory", "web" -WindowStyle Hidden
+          $base = "http://127.0.0.1:8765/releases"
+          foreach ($i in 1..30) {
+            try { Invoke-WebRequest "$base/latest/download/latest.json" -UseBasicParsing | Out-Null; break } catch { Start-Sleep 1 }
+          }
+          $env:PATH = "$PWD\fake-gh;$env:PATH"
+          $env:ANTCDE_DOWNLOAD_BASE = $base
+          $env:ANTCDE_HOME = "$env:RUNNER_TEMP\h1"
+          $installer = Invoke-RestMethod "$base/latest/download/install.ps1" -UseBasicParsing
+          & ([scriptblock]::Create($installer)) -NoClaude -NoPrompt
+          $antcde = "$env:RUNNER_TEMP\h1\current\antcde.exe"
+          python scripts/smoke.py $antcde --version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path "$env:RUNNER_TEMP\gh-called") { Write-Error "the installer called gh"; exit 1 }
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [check, collect, installer]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ env.VERSION }}
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - name: GitHub Release
+        run: |
+          gh release create "v${VERSION}" dist/"${VERSION}"/* \
+            --repo "${GITHUB_REPOSITORY}" --title "antcde ${VERSION} — command line for the ANT platform" --notes-file notes.md
