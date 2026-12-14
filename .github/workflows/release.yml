@@ -77,7 +77,7 @@ jobs:
           if [ "${RUNNER_OS}" = "Windows" ]; then ext=zip; fi
           python scripts/release_manifest.py archive pyi-dist/antcde "out/antcde-${VERSION}-${{ matrix.platform }}.${ext}"
           if [ "${{ matrix.platform }}" = "linux-x86_64" ]; then cp wheel/*.whl out/; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: antcde-${{ matrix.platform }}
           path: out/*
@@ -105,11 +105,11 @@ jobs:
           if [ -d install ]; then cp install/* "dist/${VERSION}/"; fi
           python scripts/release_manifest.py manifest "dist/${VERSION}" --version "${VERSION}" --require-all
           python scripts/release_manifest.py notes --version "${VERSION}" > notes.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ env.VERSION }}
           path: dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: notes.md
