@@ -15,6 +15,8 @@ under MIT.
   keyring (service `antcde`); `antcde auth token add|ls|rm|validate`,
   `antcde auth profile ls|use|set`, `antcde auth whoami`, `antcde auth keyring`,
   `ANTCDE_TOKEN` for CI. No silent production default.
+- Only `production` is built in; other ANT APIs are added per user with
+  `antcde env add NAME --url URL` (and removed with `antcde env rm`).
 - One JSON contract: `--json`, `--yes`, `--dry-run`, `--as`/`--profile` on
   every command; exit codes 0/1/2/3/4/130; every error has a code and a hint.
 - Writes need `--yes` (or a profile with `writes: allow`); every HTTP call is

@@ -192,7 +192,7 @@ fi
 
 # --- environment and token ---
 if [ -z "$ENV_CHOICE" ]; then
-  ENV_CHOICE="$(ask "Environment to use (e.g. production, alpha; empty = later):")"
+  ENV_CHOICE="$(ask "Environment to use (e.g. production; empty = later):")"
 fi
 if [ -n "$ENV_CHOICE" ] && [ "$keyring_ok" = "yes" ]; then
   "$antcde" env use "$ENV_CHOICE" || say "Run later: antcde env use <environment>"

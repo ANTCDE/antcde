@@ -10,6 +10,14 @@ def _never_the_real_keyring(monkeypatch, tmp_path):
 
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    # Only production is built in; the suite also exercises two added environments.
+    from antcde.auth import environments
+
+    monkeypatch.setattr(environments, "BUILTIN", dict(environments.BUILTIN))
+    for name in ("alpha", "accept"):
+        url = f"https://api.{name}.antcde.io"
+        monkeypatch.setitem(environments.ENVIRONMENTS, name, {"base_url": url, "app_store_url": url})
     for name in ("ENV", "PROFILE", "TOKEN", "NONINTERACTIVE"):
         monkeypatch.delenv("ANTCDE_" + name, raising=False)
     return FakeKeyring().install(monkeypatch)

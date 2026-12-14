@@ -60,10 +60,13 @@ def profile_name(env: str, label: str) -> str:
     return f"{env}/{label}"
 
 
+ADD_HINT = "add an extra environment with 'antcde env add NAME --url URL'"
+
+
 def check_env(env: str, where: str = "environment") -> str:
     if env not in ENVIRONMENTS:
         raise ConfigError(f"Unknown {where} '{env}'{retired_note(env)}. Available: {available()}",
-                          code="unknown_env")
+                          code="unknown_env", hint=ADD_HINT)
     return env
 
 
@@ -353,7 +356,7 @@ def _stored_env() -> Optional[str]:
             code="unknown_env", hint=f"switch with 'antcde env use <env>' (available: {available()})")
     if stored not in ENVIRONMENTS:
         raise ConfigError(f"Stored environment '{stored}' is unknown", code="unknown_env",
-                          hint=f"run 'antcde env use <env>' (available: {available()})")
+                          hint=f"run 'antcde env use <env>' (available: {available()}), or {ADD_HINT}")
     return stored
 
 

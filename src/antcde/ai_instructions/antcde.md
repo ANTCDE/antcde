@@ -216,7 +216,9 @@ licenses (workspaces) with roles, and the token expiry of the active profile.
 | `antcde auth token rm PROFILE` | Remove a profile's token from the keyring. | yes | `antcde auth token rm alpha/old-demo --yes` |
 | `antcde auth token validate [PROFILE] [options]` | Check a profile's token against the API (`GET users`). |  | `antcde auth token validate --json` |
 | `antcde auth whoami` | Show the active profile's user, licenses (admin, roles) and token expiry. |  | `antcde auth whoami --json` |
+| `antcde env add NAME [options]` | Add an extra ANT environment (production is built in). |  | `antcde env add alpha --url https://api.alpha.example.com` |
 | `antcde env ls` | List all environments with the active one marked and token status per environment. |  | `antcde env ls --json` |
+| `antcde env rm NAME` | Remove an environment added with 'antcde env add'. |  | `antcde env rm alpha` |
 | `antcde env show` | Show the active environment and profile, where they come from, and the API URL. |  | `antcde env show --json` |
 | `antcde env use ENV` | Make an environment active (stored in the keyring) and validate its token. |  | `antcde env use alpha` |
 | `antcde help [options]` | List every command. With --json: the full catalog (parameters, write and MCP flags, exit codes, error contract, profile precedence). |  | `antcde help --json` |

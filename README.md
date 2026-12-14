@@ -260,6 +260,19 @@ antcde --env accept app status
 ANTCDE_ENV=accept antcde app deploy --yes
 ```
 
+Only `production` (`https://api.antcde.io`) is built in. Another ANT API, such
+as a test or staging environment you have access to, is added once per user;
+it is kept in `environments.json` in the antcde config directory:
+
+```bash
+antcde env add alpha --url https://api.alpha.example.com   # then: antcde auth token add --env alpha
+antcde env rm alpha                                         # only after its tokens are removed
+```
+
+An added environment cannot be redefined with another URL, and `env rm`
+refuses while tokens for it are stored, so a token never reaches a different
+host than the one it was added for.
+
 Environments: `production`, `alpha`, `accept`. The former `demo` environment has
 been retired; a stored `demo` stops with a message, its token is left untouched.
 

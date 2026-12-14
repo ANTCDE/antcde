@@ -139,7 +139,7 @@ try {
 
     # --- environment and token ---
     if (-not $Env -and -not $NoPrompt.IsPresent) {
-        $Env = Read-Host "Environment to use (e.g. production, alpha; empty = later)"
+        $Env = Read-Host "Environment to use (e.g. production; empty = later)"
     }
     if ($Env) {
         & $antcde env use $Env
