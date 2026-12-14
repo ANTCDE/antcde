@@ -37,7 +37,7 @@ dependencies = [
   "requests>=2.25.0",
   "rich>=13.0.0",
   "faker>=15.0.0",
-  "mcp>=1.24,<2",
+  "mcp>=1.24,<3",
   "platformdirs>=3.0",
 ]
 
