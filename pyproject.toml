@@ -32,7 +32,7 @@ dependencies = [
   # antcde builds options and catches errors on the click implementation typer uses:
   # click itself before 0.27, typer's vendored copy from 0.27 (core/clicompat.py).
   # Tested on 0.24 and 0.27; the bound keeps an untested reshuffle out.
-  "typer>=0.24,<0.28",
+  "typer>=0.24,<0.30",
   "keyring>=24.0.0",
   "requests>=2.25.0",
   "rich>=13.0.0",
