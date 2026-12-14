@@ -13,9 +13,10 @@ from rich import box
 from rich.table import Table
 
 from antcde.auth import profiles
-from antcde.auth.environments import ENVIRONMENTS
+from antcde.auth import environments
+from antcde.auth.environments import BUILTIN, ENVIRONMENTS, NAME_RE
 from antcde.core.context import current
-from antcde.core.errors import AntcdeError
+from antcde.core.errors import AntcdeError, ConfigError, UsageError
 from antcde.core.meta import antcde_command
 from antcde.core.output import emit, json_mode
 from antcde.logging_config import get_logger, get_console
@@ -90,7 +91,8 @@ def env_ls():
         active, source, problem = None, None, e.message
 
     rows = [{"env": name, "active": name == active, "apiUrl": config["base_url"],
-             "token": profiles.has_token(name)} for name, config in ENVIRONMENTS.items()]
+             "token": profiles.has_token(name), "builtin": name in BUILTIN}
+            for name, config in ENVIRONMENTS.items()]
 
     def human():
         table = Table(box=box.SIMPLE_HEAD, pad_edge=False)
@@ -158,3 +160,54 @@ def token_switch_alias(env: str = typer.Argument(..., help="Environment to switc
     """Deprecated: use 'antcde env use'."""
     typer.echo(f"→ 'antcde token switch' is replaced by 'antcde env use {env}'", err=True)
     env_use(env)
+
+
+@antcde_command(mcp=False, examples=[
+    "antcde env add alpha --url https://api.alpha.example.com",
+])
+def env_add(
+    name: str = typer.Argument(..., help="Name for the environment, e.g. staging"),
+    url: str = typer.Option(..., "--url", help="API base URL (https)"),
+    app_store_url: Optional[str] = typer.Option(None, "--app-store-url", help="App Store API URL, if different"),
+):
+    """Add an extra ANT environment (production is built in)."""
+    if not NAME_RE.match(name):
+        raise UsageError(f"Invalid environment name '{name}': use 1-32 of a-z, 0-9 and '-', starting with a letter")
+    if name in BUILTIN or name in environments.RETIRED_ENVIRONMENTS:
+        raise UsageError(f"'{name}' is a reserved environment name")
+    if name in ENVIRONMENTS:
+        # Changing the URL of a known environment would send its stored tokens elsewhere.
+        raise ConfigError(f"Environment '{name}' already exists ({ENVIRONMENTS[name]['base_url']})",
+                          code="env_exists", hint=f"remove it first with 'antcde env rm {name}'")
+    for value in (url, app_store_url):
+        if value is not None and not environments.valid_url(value):
+            raise UsageError(f"Invalid URL '{value}': use https://host (plain http only for localhost)")
+    envs = environments.custom()
+    envs[name] = {"base_url": url.rstrip("/"), "app_store_url": (app_store_url or url).rstrip("/")}
+    environments.save_custom(envs)
+    logger.info(f"Added environment {name}: {ENVIRONMENTS[name]['base_url']}")
+    logger.info(f"Next: antcde auth token add --env {name}")
+    emit({"env": name, "apiUrl": ENVIRONMENTS[name]["base_url"],
+          "appStoreUrl": ENVIRONMENTS[name]["app_store_url"], "file": str(environments.custom_file())})
+
+
+@antcde_command(mcp=False, examples=[
+    "antcde env rm alpha",
+])
+def env_rm(name: str = typer.Argument(..., help="Environment to remove")):
+    """Remove an environment added with 'antcde env add'."""
+    if name in BUILTIN:
+        raise UsageError(f"'{name}' is built in and cannot be removed")
+    envs = environments.custom()
+    if name not in envs:
+        raise ConfigError(f"No added environment '{name}'", code="unknown_env",
+                          hint=f"added environments: {', '.join(envs) or 'none'}")
+    left = sorted(n for n in profiles.load_index() if n.split("/", 1)[0] == name)
+    if left:
+        # A later 'env add' with another URL must never receive these tokens.
+        raise ConfigError(f"Environment '{name}' still has stored tokens: {', '.join(left)}",
+                          code="env_in_use", hint=f"remove them first with 'antcde auth token rm <profile> --yes'")
+    del envs[name]
+    environments.save_custom(envs)
+    logger.info(f"Removed environment {name}")
+    emit({"env": name, "removed": True})

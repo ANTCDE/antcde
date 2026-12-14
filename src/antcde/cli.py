@@ -18,7 +18,7 @@ from antcde.commands.auth_cmd import (
     token_rm,
     token_validate,
 )
-from antcde.commands.env import env_default, env_ls, env_show, env_use, token_switch_alias
+from antcde.commands.env import env_add, env_default, env_ls, env_rm, env_show, env_use, token_switch_alias
 from antcde.commands.api_cmd import api
 from antcde.commands.context_cmd import license_ls, project_ls, project_show, whoami
 from antcde.commands.help_cmd import help_command
@@ -56,7 +56,8 @@ def callback(
 
     if env is not None and env not in ENVIRONMENTS:
         raise typer.BadParameter(
-            f"unknown environment '{env}'{retired_note(env)}. Available: {', '.join(ENVIRONMENTS)}",
+            f"unknown environment '{env}'{retired_note(env)}. Available: {', '.join(ENVIRONMENTS)}; "
+            "add one with 'antcde env add NAME --url URL'",
             param_hint="'--env'",
         )
     cli_globals.set_global(get_current_context(), "env", env)
@@ -110,6 +111,8 @@ app.add_typer(env_app, name="env")
 env_app.command("show")(env_show)
 env_app.command("ls")(env_ls)
 env_app.command("use")(env_use)
+env_app.command("add")(env_add)
+env_app.command("rm")(env_rm)
 env_app.command("list", deprecated=True, hidden=True)(env_ls)
 
 # Sub-app for credentials: tokens and profiles (env/label)
